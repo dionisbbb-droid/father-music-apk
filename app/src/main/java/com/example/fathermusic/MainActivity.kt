@@ -1,8 +1,11 @@
 package com.example.fathermusic
 
+import android.content.ContentValues
 import android.media.MediaScannerConnection
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.MediaStore
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -45,17 +48,17 @@ class MainActivity : AppCompatActivity() {
 
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
-                    try {
-        YoutubeDL.getInstance().updateYoutubeDL(this@MainActivity, YoutubeDL.UpdateChannel.NIGHTLY)
-    } catch (_: Exception) { }
-    val outDir = resolveOutputDir()
+                    val tempDir = File(cacheDir, "downloads").apply {
+                        mkdirs()
+                        listFiles()?.forEach { it.delete() }
+                    }
 
                     val request = YoutubeDLRequest(url).apply {
                         addOption("-f", "bestaudio/best")
                         addOption("-x")
                         addOption("--audio-format", "mp3")
                         addOption("--audio-quality", "0")
-                        addOption("-o", "${outDir.absolutePath}/%(title)s.%(ext)s")
+                        addOption("-o", "${tempDir.absolutePath}/%(title)s.%(ext)s")
                         addOption("--no-mtime")
                     }
 
@@ -67,15 +70,15 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    MediaScannerConnection.scanFile(
-                        this@MainActivity,
-                        arrayOf(outDir.absolutePath),
-                        null,
-                        null
-                    )
+                    val mp3File = tempDir.listFiles()
+                        ?.firstOrNull { it.extension.equals("mp3", ignoreCase = true) }
+                        ?: throw Exception("MP3-файл не знайдено після конвертації")
+
+                    val savedInfo = saveToPublicMusic(mp3File)
+                    mp3File.delete()
 
                     withContext(Dispatchers.Main) {
-                        tvStatus.text = "Готово! Збережено в: ${outDir.absolutePath}"
+                        tvStatus.text = "Готово! $savedInfo"
                         etUrl.text.clear()
                         btnDownload.isEnabled = true
                     }
@@ -89,25 +92,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun resolveOutputDir(): File {
-        val publicMusic = Environment.getExternalStoragePublicDirectory(
-            Environment.DIRECTORY_MUSIC
-        )
-        if (canWriteDir(publicMusic)) return publicMusic
+    private fun saveToPublicMusic(sourceFile: File): String {
+        val fileName = sourceFile.name
 
-        val appMusic = getExternalFilesDir(Environment.DIRECTORY_MUSIC)
-        if (appMusic != null && canWriteDir(appMusic)) return appMusic
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC)
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
 
-        return File(cacheDir, "downloads").apply { mkdirs() }
-    }
+            val resolver = contentResolver
+            val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw Exception("Не вдалося створити запис у Music")
 
-    private fun canWriteDir(dir: File): Boolean {
-        return try {
-            if (!dir.exists() && !dir.mkdirs()) return false
-            val probe = File(dir, ".write_test_${System.nanoTime()}")
-            probe.createNewFile().also { created -> if (created) probe.delete() }
-        } catch (_: Exception) {
-            false
+            resolver.openOutputStream(uri)?.use { out ->
+                sourceFile.inputStream().use { input -> input.copyTo(out) }
+            } ?: throw Exception("Не вдалося записати файл у Music")
+
+            values.clear()
+            values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+
+            return "Збережено в Music/$fileName"
+        } else {
+            val musicDir = Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_MUSIC
+            )
+            if (!musicDir.exists()) musicDir.mkdirs()
+
+            val target = File(musicDir, fileName)
+            sourceFile.copyTo(target, overwrite = true)
+
+            MediaScannerConnection.scanFile(
+                this,
+                arrayOf(target.absolutePath),
+                arrayOf("audio/mpeg"),
+                null
+            )
+            return "Збережено в ${target.absolutePath}"
         }
     }
 }
