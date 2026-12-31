@@ -14,6 +14,7 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,17 +45,14 @@ class MainActivity : AppCompatActivity() {
 
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
-                    val musicDir = Environment.getExternalStoragePublicDirectory(
-                        Environment.DIRECTORY_MUSIC
-                    )
-                    if (!musicDir.exists()) musicDir.mkdirs()
+                    val outDir = resolveOutputDir()
 
                     val request = YoutubeDLRequest(url).apply {
                         addOption("-f", "bestaudio/best")
                         addOption("-x")
                         addOption("--audio-format", "mp3")
                         addOption("--audio-quality", "0")
-                        addOption("-o", "${musicDir.absolutePath}/%(title)s.%(ext)s")
+                        addOption("-o", "${outDir.absolutePath}/%(title)s.%(ext)s")
                         addOption("--no-mtime")
                     }
 
@@ -68,13 +66,13 @@ class MainActivity : AppCompatActivity() {
 
                     MediaScannerConnection.scanFile(
                         this@MainActivity,
-                        arrayOf(musicDir.absolutePath),
+                        arrayOf(outDir.absolutePath),
                         null,
                         null
                     )
 
                     withContext(Dispatchers.Main) {
-                        tvStatus.text = "Готово! MP3 збережено в папку Music"
+                        tvStatus.text = "Готово! Збережено в: ${outDir.absolutePath}"
                         etUrl.text.clear()
                         btnDownload.isEnabled = true
                     }
@@ -85,6 +83,28 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun resolveOutputDir(): File {
+        val publicMusic = Environment.getExternalStoragePublicDirectory(
+            Environment.DIRECTORY_MUSIC
+        )
+        if (canWriteDir(publicMusic)) return publicMusic
+
+        val appMusic = getExternalFilesDir(Environment.DIRECTORY_MUSIC)
+        if (appMusic != null && canWriteDir(appMusic)) return appMusic
+
+        return File(cacheDir, "downloads").apply { mkdirs() }
+    }
+
+    private fun canWriteDir(dir: File): Boolean {
+        return try {
+            if (!dir.exists() && !dir.mkdirs()) return false
+            val probe = File(dir, ".write_test_${System.nanoTime()}")
+            probe.createNewFile().also { created -> if (created) probe.delete() }
+        } catch (_: Exception) {
+            false
         }
     }
 }
