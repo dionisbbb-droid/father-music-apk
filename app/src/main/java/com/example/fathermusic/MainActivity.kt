@@ -1,4 +1,4 @@
-﻿package com.example.fathermusic
+package com.example.fathermusic
 
 import android.media.MediaScannerConnection
 import android.os.Bundle
@@ -8,6 +8,7 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ class MainActivity : AppCompatActivity() {
 
         try {
             YoutubeDL.getInstance().init(this)
+            FFmpeg.getInstance().init(this)
         } catch (e: Exception) {
             tvStatus.text = "Помилка запуску: ${e.message}"
             btnDownload.isEnabled = false
@@ -38,7 +40,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             btnDownload.isEnabled = false
-            tvStatus.text = "Завантаження..."
+            tvStatus.text = "Завантаження та конвертація в MP3..."
 
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
@@ -48,7 +50,10 @@ class MainActivity : AppCompatActivity() {
                     if (!musicDir.exists()) musicDir.mkdirs()
 
                     val request = YoutubeDLRequest(url).apply {
-                        addOption("-f", "bestaudio[ext=m4a]/bestaudio")
+                        addOption("-f", "bestaudio/best")
+                        addOption("-x")
+                        addOption("--audio-format", "mp3")
+                        addOption("--audio-quality", "0")
                         addOption("-o", "${musicDir.absolutePath}/%(title)s.%(ext)s")
                         addOption("--no-mtime")
                     }
@@ -56,7 +61,7 @@ class MainActivity : AppCompatActivity() {
                     YoutubeDL.getInstance().execute(request) { progress, _, _ ->
                         runOnUiThread {
                             if (progress >= 0) {
-                                tvStatus.text = "Завантаження: ${progress.toInt()}%"
+                                tvStatus.text = "Обробка: ${progress.toInt()}%"
                             }
                         }
                     }
@@ -69,7 +74,7 @@ class MainActivity : AppCompatActivity() {
                     )
 
                     withContext(Dispatchers.Main) {
-                        tvStatus.text = "Готово! Збережено в папку Music"
+                        tvStatus.text = "Готово! MP3 збережено в папку Music"
                         etUrl.text.clear()
                         btnDownload.isEnabled = true
                     }
