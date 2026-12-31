@@ -45,7 +45,10 @@ class MainActivity : AppCompatActivity() {
 
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
-                    val outDir = resolveOutputDir()
+                    try {
+        YoutubeDL.getInstance().updateYoutubeDL(this@MainActivity, YoutubeDL.UpdateChannel.NIGHTLY)
+    } catch (_: Exception) { }
+    val outDir = resolveOutputDir()
 
                     val request = YoutubeDLRequest(url).apply {
                         addOption("-f", "bestaudio/best")
